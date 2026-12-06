@@ -281,12 +281,15 @@ def tag_embeddings():
 
 def open_image(path: str):
     """Decodes the image at `path` to RGB, upright, at no more resolution than it needs."""
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageFile, ImageOps
     import pillow_heif
 
     pillow_heif.register_heif_opener()
     # We check the size ourselves below, after JPEG's reduced decode has had its chance.
     Image.MAX_IMAGE_PIXELS = None
+    # A photo cut short (an interrupted copy, a camera that died mid-write) still shows most of
+    # the scene, and viewers display it; tag it rather than fail it three times.
+    ImageFile.LOAD_TRUNCATED_IMAGES = True
     # O_NOFOLLOW: the indexer gave us a regular file; don't follow a symlink swapped in for it.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as f:

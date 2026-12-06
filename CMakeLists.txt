@@ -193,3 +193,19 @@ install(PROGRAMS ${KEYWORDS_SRC}/keywords.py RENAME keywords
   DESTINATION libexec/indexer/drivers)
 install(FILES ${KEYWORDS_SRC}/keywords.py.lock RENAME keywords.lock
   DESTINATION libexec/indexer/drivers)
+
+# The image_tags driver, likewise.
+set(IMAGE_TAGS_SRC ${CMAKE_SOURCE_DIR}/src/drivers/image_tags)
+add_custom_command(
+  OUTPUT ${CMAKE_SOURCE_DIR}/drivers/image_tags ${CMAKE_SOURCE_DIR}/drivers/image_tags.lock
+  COMMAND ${CMAKE_COMMAND} -E copy ${IMAGE_TAGS_SRC}/image_tags.py
+    ${CMAKE_SOURCE_DIR}/drivers/image_tags
+  COMMAND ${CMAKE_COMMAND} -E copy ${IMAGE_TAGS_SRC}/image_tags.py.lock
+    ${CMAKE_SOURCE_DIR}/drivers/image_tags.lock
+  DEPENDS ${IMAGE_TAGS_SRC}/image_tags.py ${IMAGE_TAGS_SRC}/image_tags.py.lock)
+add_custom_target(image_tags ALL
+  DEPENDS ${CMAKE_SOURCE_DIR}/drivers/image_tags ${CMAKE_SOURCE_DIR}/drivers/image_tags.lock)
+install(PROGRAMS ${IMAGE_TAGS_SRC}/image_tags.py RENAME image_tags
+  DESTINATION libexec/indexer/drivers)
+install(FILES ${IMAGE_TAGS_SRC}/image_tags.py.lock RENAME image_tags.lock
+  DESTINATION libexec/indexer/drivers)
