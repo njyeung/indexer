@@ -1,0 +1,12 @@
+[Unit]
+Description=WebDAV content indexer
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/local/bin/indexer /etc/indexer/config.yaml
+Restart=on-failure
+RestartSec=5
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

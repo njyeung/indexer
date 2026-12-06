@@ -1,0 +1,8 @@
+build/
+.cache/
+*.db
+*.db-wal
+*.db-shm
+notes/
+test/
+config.yaml
