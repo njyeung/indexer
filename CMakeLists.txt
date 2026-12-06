@@ -92,6 +92,24 @@ ExternalProject_Add(zlib_build
   BUILD_BYPRODUCTS ${ZLIB_LIB}
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
 
+# dav1d, FFmpeg's AV1 decoder (FFmpeg's own AV1 decoder only drives GPU hardware). Built with
+# meson; its assembly needs nasm, so like FFmpeg's it's off.
+set(DAV1D_PREFIX ${CMAKE_BINARY_DIR}/dav1d)
+set(DAV1D_LIB ${DAV1D_PREFIX}/lib/libdav1d.a)
+ExternalProject_Add(dav1d_build
+  PREFIX ${DAV1D_PREFIX}
+  SOURCE_DIR ${CMAKE_SOURCE_DIR}/third_party/dav1d
+  INSTALL_DIR ${DAV1D_PREFIX}
+  CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_C_COMPILER}
+    meson setup --reconfigure <BINARY_DIR> <SOURCE_DIR>
+      --prefix=<INSTALL_DIR> --libdir=lib --buildtype=release --default-library=static
+      -Db_staticpic=true -Denable_asm=false -Denable_tools=false -Denable_examples=false
+      -Denable_tests=false -Denable_docs=false
+  BUILD_COMMAND ninja -C <BINARY_DIR>
+  INSTALL_COMMAND ninja -C <BINARY_DIR> install
+  BUILD_BYPRODUCTS ${DAV1D_LIB}
+  LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+
 # FFmpeg, for the thumbnail driver: only the libraries, demuxers, decoders and parsers it uses.
 # No protocols at all (the driver hands FFmpeg an already-open fd through its own I/O callbacks),
 # no network, and nothing autodetected from the host. The x86 assembly needs nasm and only speeds
@@ -100,13 +118,13 @@ set(FFMPEG_PREFIX ${CMAKE_BINARY_DIR}/ffmpeg)
 # The raw video demuxers (mpegvideo h264 hevc m4v) are also how mpegps/mpegts identify streams
 # that don't declare their codec.
 set(FFMPEG_DEMUXERS
-  mov matroska avi mpegts mpegps flv ogg asf mpegvideo h264 hevc m4v
+  mov matroska avi mpegts mpegps flv ogg asf ivf mpegvideo h264 hevc m4v
   image_jpeg_pipe image_png_pipe image_webp_pipe webp_anim gif image_bmp_pipe image_tiff_pipe)
 set(FFMPEG_DECODERS
-  h264 hevc vp8 vp9 mpeg4 mpeg1video mpeg2video msmpeg4v1 msmpeg4v2 msmpeg4v3 h263
+  h264 hevc vp8 vp9 libdav1d mpeg4 mpeg1video mpeg2video msmpeg4v1 msmpeg4v2 msmpeg4v3 h263
   wmv1 wmv2 wmv3 vc1 theora prores
   mjpeg png gif bmp tiff webp webp_anim)
-set(FFMPEG_PARSERS h264 hevc vp8 vp9 mpeg4video mpegvideo vc1 h263 mjpeg png gif bmp webp)
+set(FFMPEG_PARSERS h264 hevc vp8 vp9 av1 mpeg4video mpegvideo vc1 h263 mjpeg png gif bmp webp)
 list(JOIN FFMPEG_DEMUXERS , FFMPEG_DEMUXERS)
 list(JOIN FFMPEG_DECODERS , FFMPEG_DECODERS)
 list(JOIN FFMPEG_PARSERS , FFMPEG_PARSERS)
@@ -115,8 +133,12 @@ ExternalProject_Add(ffmpeg_build
   PREFIX ${FFMPEG_PREFIX}
   SOURCE_DIR ${CMAKE_SOURCE_DIR}/third_party/ffmpeg
   INSTALL_DIR ${FFMPEG_PREFIX}
-  DEPENDS zlib_build
-  CONFIGURE_COMMAND <SOURCE_DIR>/configure --prefix=<INSTALL_DIR> --cc=${CMAKE_C_COMPILER}
+  DEPENDS zlib_build dav1d_build
+  # configure finds dav1d through pkg-config. PKG_CONFIG_LIBDIR (not _PATH) hides the host's
+  # .pc files, so it can't pick up a system dav1d instead of ours.
+  CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env PKG_CONFIG_LIBDIR=${DAV1D_PREFIX}/lib/pkgconfig
+    <SOURCE_DIR>/configure --prefix=<INSTALL_DIR> --cc=${CMAKE_C_COMPILER}
+    --pkg-config-flags=--static --enable-libdav1d
     --enable-static --disable-shared --enable-pic --disable-x86asm
     --disable-programs --disable-doc --disable-network --disable-autodetect --disable-everything
     --disable-avdevice --disable-avfilter --disable-swresample
@@ -138,9 +160,11 @@ foreach(lib IN LISTS FFMPEG_LIBS)
   set_target_properties(ffmpeg_${lib} PROPERTIES IMPORTED_LOCATION ${FFMPEG_PREFIX}/lib/lib${lib}.a)
   target_link_libraries(ffmpeg INTERFACE ffmpeg_${lib})
 endforeach()
+add_library(dav1d_static STATIC IMPORTED)
+set_target_properties(dav1d_static PROPERTIES IMPORTED_LOCATION ${DAV1D_LIB})
 add_library(zlib_static STATIC IMPORTED)
 set_target_properties(zlib_static PROPERTIES IMPORTED_LOCATION ${ZLIB_LIB})
-target_link_libraries(ffmpeg INTERFACE zlib_static Threads::Threads m)
+target_link_libraries(ffmpeg INTERFACE dav1d_static zlib_static Threads::Threads m)
 target_include_directories(ffmpeg SYSTEM INTERFACE ${FFMPEG_PREFIX}/include)
 
 # libwebp, to encode thumbnails. Only the library; none of its tools.
