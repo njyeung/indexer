@@ -10,7 +10,7 @@ The indexer and a driver talk only through three things:
 
 There is no other channel between them.
 
-The [thumbnail driver](src/drivers/thumbnail/main.cpp) is a complete example. The [keywords driver](src/drivers/keywords/keywords.py) is one in Python, run with uv. [testdriver](testdriver) is a minimal shell driver that's handy for testing the scheduler.
+The [thumbnail driver](src/drivers/thumbnail/main.cpp) is a complete example. The [keywords driver](src/drivers/keywords/keywords.py) is one in Python, run with uv. The [media_info driver](src/drivers/media_info/src/main.rs) is one in Rust, built with cargo through CMake. [testdriver](testdriver) is a minimal shell driver that's handy for testing the scheduler.
 
 ## Loading
 

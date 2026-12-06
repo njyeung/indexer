@@ -1,0 +1,22 @@
+[package]
+name = "media_info"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+imagesize = "0.15"
+kamadak-exif = "0.6"
+libc = "0.2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"
+
+[build-dependencies]
+bindgen = "0.73"
+
+[profile.release]
+debug = "line-tables-only"
+# Values from the file feed arithmetic (durations, time bases); wrapping silently would store
+# nonsense, so overflow panics instead and the job fails.
+overflow-checks = true

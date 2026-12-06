@@ -27,7 +27,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::size_t kMaxRunningDrivers = 4;
+constexpr std::size_t kMaxRunningDrivers = 2;
 
 std::string_view kind_name(indexer::WatchEvent::Kind kind) {
     using Kind = indexer::WatchEvent::Kind;
@@ -149,8 +149,7 @@ int run(const indexer::Config& cfg) {
     indexer::Database db(cfg.database, cfg.watch_dir);
     std::println("database {}", cfg.database.string());
 
-    indexer::Scheduler scheduler(db, cfg.drivers, cfg.watch_dir, cfg.database,
-                                 kMaxRunningDrivers);
+    indexer::Scheduler scheduler(db, cfg.drivers, cfg.watch_dir, cfg.database, kMaxRunningDrivers);
     std::println("{} of {} driver(s) loaded from {}", scheduler.drivers().size(),
                  cfg.drivers.size(), cfg.drivers_dir.string());
 
