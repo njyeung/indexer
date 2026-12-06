@@ -3,6 +3,7 @@
 #include "scheduler.hpp"
 #include "unique_fd.hpp"
 #include "watcher.hpp"
+#include "web_server.hpp"
 
 #include <poll.h>
 #include <signal.h>
@@ -28,6 +29,25 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t kMaxRunningDrivers = 2;
+
+// The signals that stop the indexer, handled in the event loop through a signalfd.
+sigset_t shutdown_signals() {
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+    return mask;
+}
+
+// A signalfd only works if every thread blocks its signals. The Go runtime linked in for the web
+// backend starts its threads from a constructor, before main, and leaves SIGINT and SIGTERM at
+// their default action, so one of its threads would take the signal and kill the process without
+// a clean shutdown. Blocking them here, in a constructor that runs before Go's (101 is the
+// earliest priority not reserved for the implementation), means every thread inherits the mask.
+[[gnu::constructor(101)]] void block_shutdown_signals() {
+    const sigset_t mask = shutdown_signals();
+    sigprocmask(SIG_BLOCK, &mask, nullptr);
+}
 
 std::string_view kind_name(indexer::WatchEvent::Kind kind) {
     using Kind = indexer::WatchEvent::Kind;
@@ -129,10 +149,7 @@ void apply_events(indexer::Database& db, indexer::Scheduler& scheduler, const fs
 // Blocks SIGINT/SIGTERM and returns an fd that becomes readable when one arrives, so shutdown is
 // handled in the event loop rather than in an async signal handler.
 indexer::UniqueFd make_signal_fd() {
-    sigset_t mask;
-    sigemptyset(&mask);
-    sigaddset(&mask, SIGINT);
-    sigaddset(&mask, SIGTERM);
+    const sigset_t mask = shutdown_signals();
     if (sigprocmask(SIG_BLOCK, &mask, nullptr) != 0) {
         return {};
     }
@@ -155,6 +172,10 @@ int run(const indexer::Config& cfg) {
 
     indexer::Watcher watcher(cfg.watch_dir);
     std::println("watching {} ({} directories)", cfg.watch_dir.string(), watcher.watch_count());
+
+    // Started once the database and the drivers' tables exist, so the first request finds them.
+    const indexer::WebServer web(cfg, scheduler.drivers());
+    std::println("serving on http://{}", cfg.listen);
 
     // Resume jobs left pending by a previous run.
     scheduler.pump();

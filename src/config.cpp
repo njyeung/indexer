@@ -16,7 +16,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string_view kKnownKeys[] = {"watch_dir", "database", "drivers_dir", "drivers"};
+constexpr std::string_view kKnownKeys[] = {"watch_dir", "database", "drivers_dir", "drivers",
+                                         "listen"};
 
 [[noreturn]] void fail(const fs::path& file, std::string_view msg) {
     throw ConfigError(std::format("{}: {}", file.string(), msg));
@@ -155,6 +156,9 @@ Config load_config(const fs::path& file) {
     cfg.drivers_dir =
         require_absolute_dir(file, "drivers_dir", require_string(root, file, "drivers_dir"));
     cfg.drivers = require_drivers(root, file, cfg.drivers_dir);
+    if (root["listen"]) {
+        cfg.listen = require_string(root, file, "listen");
+    }
     return cfg;
 }
 

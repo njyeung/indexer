@@ -219,18 +219,55 @@ foreach(opt ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO LIBWEBPMUX W
 endforeach()
 add_subdirectory(third_party/libwebp EXCLUDE_FROM_ALL SYSTEM)
 
+# The web backend, a Go package built as a static archive and linked into the indexer, which
+# starts and stops it. Tags:
+# - netgo and osusergo keep Go's resolver and user lookups in pure Go: their cgo versions call
+#   glibc's NSS, which doesn't work in a static binary.
+# - libsqlite3 makes go-sqlite3 call an external SQLite instead of compiling its own copy, which
+#   would clash with this one. Its sqlite3_* calls resolve against SQLiteCpp's amalgamation at the
+#   final link. cgo also links a throwaway test binary to check them, so it's pointed at the same
+#   library (with the sanitizer runtimes when that library was built with them).
+# - sqlite_omit_load_extension, because SQLite is built without extension loading.
+# go build has its own cache, so rebuilding when any source changes is cheap.
+find_program(GO go REQUIRED)
+set(SERVER_SRC ${CMAKE_SOURCE_DIR}/src/server)
+set(SERVER_OUT ${CMAKE_BINARY_DIR}/server)
+file(GLOB_RECURSE SERVER_SOURCES CONFIGURE_DEPENDS ${SERVER_SRC}/*.go)
+set(SERVER_CGO_LDFLAGS "-L$<TARGET_FILE_DIR:sqlite3> -lpthread -lm")
+if(INDEXER_SANITIZE)
+  string(APPEND SERVER_CGO_LDFLAGS " -fsanitize=address,undefined")
+endif()
+add_custom_command(
+  OUTPUT ${SERVER_OUT}/libserver.a ${SERVER_OUT}/libserver.h
+  COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=1 CC=${CMAKE_C_COMPILER}
+    "CGO_CFLAGS=-I${CMAKE_SOURCE_DIR}/third_party/SQLiteCpp/sqlite3"
+    "CGO_LDFLAGS=${SERVER_CGO_LDFLAGS}"
+    ${GO} build -buildmode=c-archive -trimpath
+      -tags netgo,osusergo,libsqlite3,sqlite_omit_load_extension
+      -o ${SERVER_OUT}/libserver.a .
+  WORKING_DIRECTORY ${SERVER_SRC}
+  DEPENDS ${SERVER_SOURCES} ${SERVER_SRC}/go.mod ${SERVER_SRC}/go.sum sqlite3
+  VERBATIM)
+add_custom_target(server_build DEPENDS ${SERVER_OUT}/libserver.a)
+add_library(server STATIC IMPORTED)
+set_target_properties(server PROPERTIES IMPORTED_LOCATION ${SERVER_OUT}/libserver.a)
+file(MAKE_DIRECTORY ${SERVER_OUT})
+target_include_directories(server SYSTEM INTERFACE ${SERVER_OUT})
+target_link_libraries(server INTERFACE sqlite3 Threads::Threads)
+
 add_executable(indexer
   src/main.cpp
   src/config.cpp
   src/content.cpp
   src/database.cpp
   src/scheduler.cpp
-  src/watcher.cpp)
+  src/watcher.cpp
+  src/web_server.cpp)
 target_link_libraries(indexer PRIVATE
-  project_warnings SQLiteCpp yaml-cpp::yaml-cpp BLAKE3::blake3 magic)
+  project_warnings SQLiteCpp yaml-cpp::yaml-cpp BLAKE3::blake3 magic server)
 # Imported targets don't carry build-order dependencies; libmagic must finish (headers, .a,
-# magic.mgc) before anything in indexer compiles.
-add_dependencies(indexer libmagic_build)
+# magic.mgc) before anything in indexer compiles, and likewise the server's archive and header.
+add_dependencies(indexer libmagic_build server_build)
 # The magic database is embedded in the binary, so nothing is read from /usr/share at runtime.
 target_compile_definitions(indexer PRIVATE INDEXER_MAGIC_MGC="${MAGIC_MGC}")
 set_source_files_properties(src/content.cpp PROPERTIES OBJECT_DEPENDS ${MAGIC_MGC})

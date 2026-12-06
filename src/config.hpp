@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace indexer {
@@ -15,6 +16,9 @@ struct Config {
     std::filesystem::path drivers_dir;
     // The drivers to load, in config order: executable regular files directly in drivers_dir.
     std::vector<std::filesystem::path> drivers;
+    // host:port the web backend listens on. Optional; there's no authentication, so the default
+    // is loopback only.
+    std::string listen = "127.0.0.1:8080";
 };
 
 struct ConfigError : std::runtime_error {
