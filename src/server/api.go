@@ -6,8 +6,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 
 	"indexer/server/drivers"
+	"indexer/server/web"
 )
 
 type api struct {
@@ -20,14 +22,22 @@ func routes(cfg Config, db *sql.DB, root *os.Root) http.Handler {
 	a := &api{cfg: cfg, db: db, root: root}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/drivers", a.handleDrivers)
-	mux.HandleFunc("GET /api/file", a.handleFile)
+	mux.HandleFunc("GET /api/info", a.handleInfo)
 	mux.HandleFunc("GET /api/list", a.handleList)
+	mux.HandleFunc("GET /api/file", a.handleFile)
+	mux.HandleFunc("GET /api/search", a.handleSearch)
 	for _, d := range cfg.Drivers {
 		if drv, ok := drivers.Lookup(d.Name); ok && drv.Routes != nil {
 			drv.Routes(mux, db)
 		}
 	}
+	web.Routes(mux)
 	return mux
+}
+
+// loaded reports whether the indexer loaded the driver called `name`.
+func (a *api) loaded(name string) bool {
+	return slices.ContainsFunc(a.cfg.Drivers, func(d driver) bool { return d.Name == name })
 }
 
 type fileInfo struct {

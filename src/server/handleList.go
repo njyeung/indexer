@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io/fs"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+
+	"indexer/server/drivers"
 )
 
 type listing struct {
@@ -19,6 +23,8 @@ type entry struct {
 	Type  string `json:"type"`           // file, dir, symlink or other
 	Size  *int64 `json:"size,omitempty"` // files only
 	Mtime string `json:"mtime"`          // RFC 3339, UTC
+	// Files only, once the thumbnail driver has made one. From the database, so it lags the disk.
+	Thumbnail *string `json:"thumbnail,omitempty"`
 }
 
 // GET /api/list?path=<directory relative to the watched directory>: what's in one directory, read
@@ -79,7 +85,37 @@ func (a *api) handleList(w http.ResponseWriter, r *http.Request) {
 		out.Entries = append(out.Entries, e)
 	}
 	slices.SortFunc(out.Entries, func(a, b entry) int { return strings.Compare(a.Name, b.Name) })
+	a.addThumbnails(r.Context(), path, out.Entries)
 	writeJSON(w, out)
+}
+
+// addThumbnails fills in each file's thumbnail URL, if the thumbnail driver is loaded. The listing
+// comes from disk and stands on its own, so a database error only costs the thumbnails.
+func (a *api) addThumbnails(ctx context.Context, dir string, entries []entry) {
+	if !a.loaded("thumbnail") {
+		return
+	}
+	paths := []string{}
+	idx := map[string]int{}
+	for i, e := range entries {
+		if e.Type != "file" {
+			continue
+		}
+		p := e.Name
+		if dir != "" {
+			p = dir + "/" + e.Name
+		}
+		paths = append(paths, p)
+		idx[p] = i
+	}
+	urls, err := drivers.ThumbnailURLs(ctx, a.db, paths)
+	if err != nil {
+		log.Printf("server: list %s: thumbnails: %v", dir, err)
+		return
+	}
+	for p, url := range urls {
+		entries[idx[p]].Thumbnail = &url
+	}
 }
 
 var (

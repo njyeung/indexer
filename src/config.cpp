@@ -117,6 +117,39 @@ std::vector<fs::path> require_drivers(const YAML::Node& root, const fs::path& fi
     return exes;
 }
 
+// `listen` is host:port, as Go's net.Listen takes it: an empty host means every interface, and an
+// IPv6 host goes in brackets. Checked here so a typo names its line instead of failing at bind.
+std::string require_listen(const YAML::Node& root, const fs::path& file) {
+    std::string value = require_string(root, file, "listen");
+    const int line = root["listen"].Mark().line + 1;
+    const auto bad = [&](std::string_view why) {
+        fail(file, std::format("line {}: listen '{}' {} (expected host:port, e.g. "
+                               "127.0.0.1:8080, [::1]:8080 or :8080 for all interfaces)",
+                               line, value, why));
+    };
+
+    const std::size_t colon = value.rfind(':');
+    if (colon == std::string::npos) {
+        bad("has no port");
+    }
+    const std::string_view host = std::string_view(value).substr(0, colon);
+    const std::string_view port = std::string_view(value).substr(colon + 1);
+
+    if (port.empty() || port.size() > 5 || !std::ranges::all_of(port, [](char c) {
+            return c >= '0' && c <= '9';
+        })) {
+        bad("has an invalid port");
+    }
+    const int port_num = std::stoi(std::string(port));
+    if (port_num < 1 || port_num > 65535) {
+        bad("has a port outside 1-65535");
+    }
+    if (host.contains(':') && !(host.starts_with('[') && host.ends_with(']'))) {
+        bad("has an IPv6 host without brackets");
+    }
+    return value;
+}
+
 } // namespace
 
 Config load_config(const fs::path& file) {
@@ -157,7 +190,7 @@ Config load_config(const fs::path& file) {
         require_absolute_dir(file, "drivers_dir", require_string(root, file, "drivers_dir"));
     cfg.drivers = require_drivers(root, file, cfg.drivers_dir);
     if (root["listen"]) {
-        cfg.listen = require_string(root, file, "listen");
+        cfg.listen = require_listen(root, file);
     }
     return cfg;
 }

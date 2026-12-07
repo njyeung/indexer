@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -40,6 +41,39 @@ func init() {
 			})
 		},
 	})
+}
+
+// ThumbnailURLs returns the thumbnail URL of each of `paths` (relative to the watched directory)
+// that has one, keyed by path, in one query. Only call it if the thumbnail driver is loaded, since
+// its table may not exist otherwise.
+func ThumbnailURLs(ctx context.Context, db *sql.DB, paths []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(paths) == 0 {
+		return out, nil
+	}
+	list, err := json.Marshal(paths)
+	if err != nil {
+		return nil, err
+	}
+	// Each path is looked up by the primary key, so this costs the same at the top of a large tree
+	// as anywhere else.
+	rows, err := db.QueryContext(ctx, `
+		SELECT f.path, c.hash
+		FROM files AS f JOIN content AS c USING (content_id) JOIN thumbnail AS t USING (content_id)
+		WHERE f.path IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		var hash []byte
+		if err := rows.Scan(&path, &hash); err != nil {
+			return nil, err
+		}
+		out[path] = thumbnailURL(hex.EncodeToString(hash))
+	}
+	return out, rows.Err()
 }
 
 // A content hash always names the same bytes, and so the same thumbnail: it can be cached forever.

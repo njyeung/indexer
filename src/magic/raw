@@ -1,0 +1,10 @@
+# Canon CR3: ISO base media with the 'crx ' major brand. Upstream only knows the generic 'ftyp'
+# box, which gives no image MIME type; this longer match outranks it.
+4	string		ftypcrx\ 	Canon CR3 raw image data
+!:mime	image/x-canon-cr3
+!:ext	cr3
+
+# Panasonic RW2: little-endian TIFF with 0x55 ('U') in place of the magic number 42.
+0	string		IIU\0		Panasonic RW2 raw image data
+!:mime	image/x-panasonic-rw2
+!:ext	rw2

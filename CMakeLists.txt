@@ -237,6 +237,26 @@ set(SERVER_CGO_LDFLAGS "-L$<TARGET_FILE_DIR:sqlite3> -lpthread -lm")
 if(INDEXER_SANITIZE)
   string(APPEND SERVER_CGO_LDFLAGS " -fsanitize=address,undefined")
 endif()
+# The frontend (src/web), built by Vite into src/server/web/dist, which the server embeds. npm ci
+# reruns only when the lockfile changes; the build, whenever any of the app's sources do.
+find_program(NPM npm REQUIRED)
+set(WEB_SRC ${CMAKE_SOURCE_DIR}/src/web)
+set(WEB_DIST ${SERVER_SRC}/web/dist)
+file(GLOB_RECURSE WEB_SOURCES CONFIGURE_DEPENDS ${WEB_SRC}/src/*)
+add_custom_command(
+  OUTPUT ${WEB_SRC}/node_modules/.package-lock.json
+  COMMAND ${NPM} ci --no-audit --no-fund --loglevel=error
+  WORKING_DIRECTORY ${WEB_SRC}
+  DEPENDS ${WEB_SRC}/package.json ${WEB_SRC}/package-lock.json
+  VERBATIM)
+add_custom_command(
+  OUTPUT ${WEB_DIST}/index.html
+  COMMAND ${NPM} run --silent build -- --logLevel warn
+  WORKING_DIRECTORY ${WEB_SRC}
+  DEPENDS ${WEB_SOURCES} ${WEB_SRC}/index.html ${WEB_SRC}/vite.config.ts
+    ${WEB_SRC}/tsconfig.json ${WEB_SRC}/node_modules/.package-lock.json
+  VERBATIM)
+
 add_custom_command(
   OUTPUT ${SERVER_OUT}/libserver.a ${SERVER_OUT}/libserver.h
   COMMAND ${CMAKE_COMMAND} -E env CGO_ENABLED=1 CC=${CMAKE_C_COMPILER}
@@ -247,6 +267,7 @@ add_custom_command(
       -o ${SERVER_OUT}/libserver.a .
   WORKING_DIRECTORY ${SERVER_SRC}
   DEPENDS ${SERVER_SOURCES} ${SERVER_SRC}/go.mod ${SERVER_SRC}/go.sum sqlite3
+    ${WEB_DIST}/index.html
   VERBATIM)
 add_custom_target(server_build DEPENDS ${SERVER_OUT}/libserver.a)
 add_library(server STATIC IMPORTED)

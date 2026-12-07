@@ -6,3 +6,5 @@ build/
 notes/
 test/
 config.yaml
+src/web/node_modules/
+src/server/web/dist/

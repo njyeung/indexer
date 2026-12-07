@@ -1,90 +1,102 @@
 package main
 
 import (
-	"context"
-	"database/sql"
-	"encoding/hex"
 	"errors"
-	"fmt"
-	"indexer/server/drivers"
+	"io/fs"
+	"mime"
 	"net/http"
-	"time"
+	"os"
+	"path"
 )
 
-// How many other paths with the same content to list.
-const maxAlsoAt = 100
+var errNotFile = errors.New("not a regular file")
 
-// GET /api/file?path=<path relative to the watched directory>: everything known about one file,
-// with every loaded driver's results for its content.
+// GET /api/file?path=<file relative to the watched directory>[&download=1]: the file's bytes, read
+// straight from the filesystem. Range requests (one or several ranges, with If-Range),
+// conditional requests and HEAD are handled by http.ServeContent. The Content-Type comes from the
+// extension, or from sniffing the first bytes when there's no extension.
+//
+// Like /api/list, it never goes through a symlink, and a file that is a symlink is refused too.
+//
+// The files are whatever was uploaded over WebDAV, and they're served from the same origin as the
+// API. So the response is sandboxed: an HTML or SVG file still renders, but its scripts run in an
+// opaque origin and can't call the API. With download=1 the browser saves the file instead.
 func (a *api) handleFile(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Query().Get("path")
-	if path == "" {
+	p := r.URL.Query().Get("path")
+	if p == "" {
 		http.Error(w, "missing ?path=", http.StatusBadRequest)
 		return
 	}
-	ctx := r.Context()
-
-	info := fileInfo{Path: path, AlsoAt: []string{}, Drivers: map[string]any{}}
-	var contentID sql.Null[int64]
-	var mtimeNs int64
-	var hash []byte
-	var mime *string
-	err := a.db.QueryRowContext(ctx, `
-		SELECT f.size, f.mtime_ns, f.content_id, c.hash, c.mime
-		FROM files AS f LEFT JOIN content AS c USING (content_id)
-		WHERE f.path = ?`, path).Scan(&info.Size, &mtimeNs, &contentID, &hash, &mime)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, "no such file", http.StatusNotFound)
+	if !fs.ValidPath(p) {
+		http.Error(w, "path must be relative to the watched directory, without '.' or '..'",
+			http.StatusBadRequest)
 		return
 	}
+
+	f, info, err := a.openFile(p)
 	if err != nil {
-		serverError(w, "file "+path, err)
+		fileError(w, p, err)
 		return
 	}
-	info.Mtime = time.Unix(0, mtimeNs).UTC().Format(time.RFC3339Nano)
-	if !contentID.Valid {
-		writeJSON(w, info)
-		return
-	}
-	c := drivers.Content{ID: contentID.V, Hash: hex.EncodeToString(hash), Mime: mime}
-	info.Content = &contentInfo{ID: c.ID, Hash: c.Hash, Mime: c.Mime}
+	defer f.Close()
 
-	if info.AlsoAt, err = queryStrings(ctx, a.db, `
-		SELECT path FROM files WHERE content_id = ? AND path != ? ORDER BY path LIMIT ?`,
-		c.ID, path, maxAlsoAt); err != nil {
-		serverError(w, "file "+path, err)
-		return
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox")
+	// Files change under us, so have the browser revalidate; ServeContent answers with 304 when
+	// the modification time still matches.
+	h.Set("Cache-Control", "no-cache")
+	if r.URL.Query().Get("download") == "1" {
+		h.Set("Content-Disposition",
+			mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
 	}
-	for _, d := range a.cfg.Drivers {
-		drv, ok := drivers.Lookup(d.Name)
-		if !ok {
-			continue
-		}
-		data, err := drv.Load(ctx, a.db, c)
-		if err != nil {
-			serverError(w, fmt.Sprintf("file %s: %s", path, d.Name), err)
-			return
-		}
-		if data != nil {
-			info.Drivers[d.Name] = data
-		}
-	}
-	writeJSON(w, info)
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
-func queryStrings(ctx context.Context, db *sql.DB, query string, args ...any) ([]string, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
+// openFile opens the regular file at `p`, failing if it or any directory above it is a symlink.
+// The file is checked by lstat before it's opened and by fstat after, and both have to describe
+// the same file, so swapping in a symlink in between can't get one followed.
+func (a *api) openFile(p string) (*os.File, fs.FileInfo, error) {
+	if dir := path.Dir(p); dir != "." {
+		if err := a.checkDirPath(dir); err != nil {
+			return nil, nil, err
 		}
-		out = append(out, s)
 	}
-	return out, rows.Err()
+	before, err := a.root.Lstat(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	if before.Mode()&fs.ModeSymlink != 0 {
+		return nil, nil, errSymlink
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, errNotFile
+	}
+	f, err := a.root.Open(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	if !os.SameFile(before, after) {
+		f.Close()
+		return nil, nil, fs.ErrNotExist // replaced while we looked; treat it as gone
+	}
+	return f, after, nil
+}
+
+func fileError(w http.ResponseWriter, p string, err error) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		http.Error(w, "no such file", http.StatusNotFound)
+	case errors.Is(err, errSymlink), errors.Is(err, errNotDir), errors.Is(err, errNotFile):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, fs.ErrPermission):
+		http.Error(w, "permission denied", http.StatusForbidden)
+	default:
+		serverError(w, "file "+p, err)
+	}
 }
