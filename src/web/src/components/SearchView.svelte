@@ -97,6 +97,8 @@
       (r): Item => ({
         key: r.path,
         name: baseName(r.path),
+        path: r.path,
+        isDir: false,
         href: fileHref(r.path),
         icon: kindOfMime(r.mime, r.path),
         thumbnail: r.thumbnail,

@@ -11,7 +11,12 @@
     | "grid"
     | "list"
     | "search"
-    | "close";
+    | "close"
+    | "upload"
+    | "newfolder"
+    | "rename"
+    | "delete"
+    | "check";
 </script>
 
 <script lang="ts">
@@ -35,6 +40,11 @@
     list: "M4 6h16M4 12h16M4 18h16",
     search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20",
     close: "M6 6l12 12M18 6L6 18",
+    upload: "M12 16V5M7 10l5-5 5 5M5 20h14",
+    newfolder: "M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM12 10v6M9 13h6",
+    rename: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+    delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+    check: "M5 12.5l4.5 4.5L19 7",
   };
 </script>
 

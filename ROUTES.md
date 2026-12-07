@@ -8,6 +8,11 @@ plain text with a 4xx/5xx status.
 | --- | --- | --- |
 | `GET /api/list?path=<dir>` | disk | A directory's entries, sorted by name. Omit `path` for the top. |
 | `GET /api/file?path=<file>[&download=1]` | disk | The file's bytes. |
+| `PUT /api/file?path=<file>` | disk | Uploads the body as a new file. |
+| `DELETE /api/file?path=<file>` | disk | Deletes a file or symlink. |
+| `POST /api/dir?path=<dir>` | disk | Creates a directory. |
+| `DELETE /api/dir?path=<dir>[&recursive=1]` | disk | Deletes a directory. |
+| `POST /api/move?from=<path>&to=<path>` | disk | Moves or renames a file, directory or symlink. |
 | `GET /api/info?path=<file>` | database | What the indexer knows about a file. |
 | `GET /api/search?path=<dir>&q=<terms>&...` | database | Files anywhere under a directory that match terms and filters. |
 | `GET /api/drivers` | config | The loaded drivers. |
@@ -38,6 +43,30 @@ refused (400).
 - `download=1` adds `Content-Disposition: attachment` with the file's name.
 - Responses carry `Content-Security-Policy: sandbox` and `nosniff`. Uploaded HTML or SVG still
   renders, but its scripts can't reach the API.
+
+## Changing the tree
+
+`PUT /api/file`, `DELETE /api/file`, `POST /api/dir`, `DELETE /api/dir` and `POST /api/move`
+change the disk only.
+The indexer picks the changes up through inotify the same way it does any other change, so
+`/api/info` and `/api/search` catch up shortly after. These routes never overwrite or edit a file,
+and like the rest of the API they never go through a symlink.
+
+| Route | Success | Notes |
+| --- | --- | --- |
+| `PUT /api/file` | 201 `{ "path": "a/b.txt", "size": 5 }` | The request body is the file, sent as raw bytes rather than multipart: `fetch(url, { method: "PUT", body: file })`. The parent directory must already exist. If the upload is cut off, the partial file is deleted and you get a 400. The file is synced to disk before the 201. |
+| `DELETE /api/file` | 204 | Deletes a file. On a symlink it deletes the link, not what the link points to. On a directory it gives a 409. |
+| `POST /api/dir` | 201 `{ "path": "a/new" }` | The parent directory must already exist. |
+| `DELETE /api/dir` | 204 | The directory must be empty, unless you add `recursive=1`. That deletes everything inside it, removing any symlinks without following them. The watched directory itself can't be deleted. |
+| `POST /api/move` | 204 | Works for files, directories and symlinks; a moved symlink keeps pointing where it did. The directory `to` goes into must already exist, and nothing can already be at `to` (409): the check is atomic, so a file is never replaced. A directory can't be moved into itself, and nothing can be moved to another filesystem (400). The indexer records it as a move, so hashes and driver results carry over without being worked out again. |
+
+Errors:
+- **400:** the path is malformed, goes through a symlink, or has a file where a directory is
+  needed.
+- **404:** the path, or for create routes its parent directory, doesn't exist.
+- **409:** the path (or `to`) is already taken, or the directory isn't empty.
+- **403:** permission denied.
+- **507:** out of disk space.
 
 ## `GET /api/info`
 

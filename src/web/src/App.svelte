@@ -1,5 +1,8 @@
 <script lang="ts">
   import Breadcrumbs from "./components/Breadcrumbs.svelte";
+  import ConfirmDialog from "./components/ConfirmDialog.svelte";
+  import Toasts from "./components/Toasts.svelte";
+  import UploadPanel from "./components/UploadPanel.svelte";
   import DirectoryView from "./components/DirectoryView.svelte";
   import FileView from "./components/FileView.svelte";
   import SearchBox from "./components/SearchBox.svelte";
@@ -44,6 +47,10 @@
     <p class="message">There's nothing at this address. <a href="/browse/">Go to the top.</a></p>
   {/if}
 </main>
+
+<UploadPanel />
+<Toasts />
+<ConfirmDialog />
 
 <style>
   header {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dirHref } from "../lib/api";
+  import { dropTarget } from "../lib/dnd";
 
   // `linkLast` makes the last crumb a link too, as on a search page, where it leads back to the
   // folder's listing.
@@ -14,13 +15,13 @@
 
 <nav aria-label="Location">
   <ol>
-    <li><a href={dirHref("")} aria-current={crumbs.length === 0 && !linkLast ? "page" : undefined}>Files</a></li>
+    <li><a href={dirHref("")} aria-current={crumbs.length === 0 && !linkLast ? "page" : undefined} use:dropTarget={""}>Files</a></li>
     {#each crumbs as c, i (c.path)}
       <li>
         {#if i === crumbs.length - 1 && !linkLast}
-          <span aria-current="page" title={c.name}>{c.name}</span>
+          <span aria-current="page" title={c.name} use:dropTarget={c.path}>{c.name}</span>
         {:else}
-          <a href={dirHref(c.path)} title={c.name}>{c.name}</a>
+          <a href={dirHref(c.path)} title={c.name} use:dropTarget={c.path}>{c.name}</a>
         {/if}
       </li>
     {/each}
@@ -71,5 +72,12 @@
   }
   span {
     font-weight: 600;
+  }
+  /* A crumb something is being dragged over: dropping moves it, or uploads it, there. */
+  a:global(.drop-over),
+  span:global(.drop-over) {
+    color: var(--fg);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 </style>

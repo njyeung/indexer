@@ -25,6 +25,11 @@ func routes(cfg Config, db *sql.DB, root *os.Root) http.Handler {
 	mux.HandleFunc("GET /api/info", a.handleInfo)
 	mux.HandleFunc("GET /api/list", a.handleList)
 	mux.HandleFunc("GET /api/file", a.handleFile)
+	mux.HandleFunc("PUT /api/file", a.handleUpload)
+	mux.HandleFunc("DELETE /api/file", a.handleDeleteFile)
+	mux.HandleFunc("POST /api/dir", a.handleMkdir)
+	mux.HandleFunc("DELETE /api/dir", a.handleRmdir)
+	mux.HandleFunc("POST /api/move", a.handleMove)
 	mux.HandleFunc("GET /api/search", a.handleSearch)
 	for _, d := range cfg.Drivers {
 		if drv, ok := drivers.Lookup(d.Name); ok && drv.Routes != nil {
@@ -56,7 +61,12 @@ type contentInfo struct {
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
+	writeJSONStatus(w, http.StatusOK, v)
+}
+
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		log.Printf("server: writing response: %v", err)
 	}
